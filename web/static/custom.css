@@ -1281,6 +1281,8 @@ fieldset p:last-child { margin-bottom: 0; }
     margin-bottom: var(--space-1);
     display: -webkit-box;
     -webkit-line-clamp: 3;
+    /* Standard property for compatibility */
+    line-clamp: 3;
     -webkit-box-orient: vertical;
     overflow: hidden;
 }
