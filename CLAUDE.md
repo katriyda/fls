@@ -33,12 +33,14 @@ Go 1.26 web app — single-binary file sharing system with SQLite storage (pure 
 | `/logout` | No | No | No |
 | `/admin/*`, `/admin/api/stats` | API rate | Yes | Yes |
 | `/api/upload/*` | API rate | No | Yes |
+| `/mcp` | API rate | No | Bearer token (`FLS_AGENT_TOKEN`) |
 
 **Key layers**:
 - `internal/handler/` — HTTP handlers (login, dashboard, files, shares, config, stats, download, public)
 - `internal/service/` — Business logic (auth, share, stats)
 - `internal/middleware/` — Auth, CSRF (nosurf), security headers, dynamic rate limiting
 - `internal/tus/` — TUS protocol upload handlers (mounted at `/api/upload`)
+- `internal/mcp/` — MCP endpoint for AI agents (mounted at `/mcp`, bearer token from `FLS_AGENT_TOKEN`)
 - `internal/config/` — Config loaded from DB, supports `FLS_*` env overrides
 - `internal/database/` — SQLite + migrations + log cleaner
 - `internal/model/` — Data models (file, share, config, download_log, errors)

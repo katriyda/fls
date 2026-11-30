@@ -89,6 +89,21 @@ task run       # 直接运行
 - **二维码：** yeqown/go-qrcode/v2
 - **安全：** nosurf (CSRF), ulule/limiter (速率限制)
 
+## AI / Agent 接入（MCP）
+
+内置 MCP 端点 `/mcp`（Streamable HTTP，无状态），供 Claude Code、Cursor 等 agent 调用。未设置 `FLS_AGENT_TOKEN` 时不启用。
+
+```bash
+export FLS_AGENT_TOKEN=$(openssl rand -hex 32)
+./fls --port 8080 --data-dir ./data
+
+claude mcp add --transport http fls http://localhost:8080/mcp \
+  --header "Authorization: Bearer $FLS_AGENT_TOKEN"
+```
+
+工具：`list_files`、`upload_file`（≤8MB）、`create_share`（文件或文本，可设密码/有效期/下载次数）。
+更大的文件用现有 TUS 接口。接入细节与维护约定见 [docs/ai-agent-integration.md](docs/ai-agent-integration.md)。
+
 ## 项目结构
 
 ```
@@ -98,6 +113,7 @@ fls/
 │   ├── config/          # 配置管理
 │   ├── database/        # SQLite 数据库
 │   ├── handler/         # HTTP 处理器
+│   ├── mcp/             # MCP 端点（AI 工具）
 │   ├── middleware/      # 中间件 (Auth, Security)
 │   ├── model/           # 数据模型
 │   ├── service/         # 业务逻辑层
@@ -106,6 +122,7 @@ fls/
 │   ├── static/          # 静态资源 (CSS)
 │   ├── templates/       # HTML 模板
 │   └── embed.go         # 静态文件嵌入
+├── docs/                # 文档（含 AI 接入说明）
 ├── Taskfile.yml         # Taskfile 构建系统
 ├── mise.toml            # mise 工具版本管理
 └── data/                # 数据目录 (自动创建)

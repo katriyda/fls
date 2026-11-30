@@ -142,7 +142,9 @@ func (s *ShareService) CreateTextShare(textContent, passwordHash string, expires
 	}, nil
 }
 
-func scanShare(row interface{ Scan(dest ...interface{}) error }) (*model.Share, error) {
+func scanShare(row interface {
+	Scan(dest ...interface{}) error
+}) (*model.Share, error) {
 	var share model.Share
 	var fileID, passwordHash, textContent, originalName sql.NullString
 	var expiresAt, featuredAt sql.NullTime
@@ -234,7 +236,7 @@ func (s *ShareService) ListShares(offset, limit int) ([]*model.Share, int, error
 
 func (s *ShareService) ListFeaturedShares() ([]*model.Share, error) {
 	rows, err := s.db.Query(
-		`SELECT `+shareSelectCols+`
+		`SELECT ` + shareSelectCols + `
 		 FROM shares s LEFT JOIN files f ON s.file_id = f.id
 		 WHERE s.is_featured = 1
 		   AND (s.expires_at IS NULL OR s.expires_at > datetime('now'))
@@ -332,6 +334,33 @@ func (s *ShareService) GetFileShares(fileID string) ([]*model.Share, error) {
 	}
 
 	return shares, nil
+}
+
+// CreateParams describes a share request from any front end (web form or agent tool).
+type CreateParams struct {
+	FileID       string
+	TextContent  string
+	Password     string
+	ExpiresAt    *time.Time
+	MaxDownloads int
+}
+
+// Create hashes the password and creates the file or text share. Rules live here so
+// every front end behaves the same.
+func (s *ShareService) Create(p CreateParams) (*model.Share, error) {
+	passwordHash, err := HashPassword(p.Password)
+	if err != nil {
+		return nil, err
+	}
+
+	switch {
+	case p.FileID != "":
+		return s.CreateFileShare(p.FileID, passwordHash, p.ExpiresAt, p.MaxDownloads)
+	case p.TextContent != "":
+		return s.CreateTextShare(p.TextContent, passwordHash, p.ExpiresAt, p.MaxDownloads)
+	default:
+		return nil, fmt.Errorf("either file_id or text is required")
+	}
 }
 
 func HashPassword(password string) (string, error) {

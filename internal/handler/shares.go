@@ -18,7 +18,6 @@ import (
 	"github.com/go-chi/chi/v5"
 	qrcode "github.com/yeqown/go-qrcode/v2"
 	"github.com/yeqown/go-qrcode/writer/standard"
-	"golang.org/x/crypto/bcrypt"
 )
 
 type nopCloser struct {
@@ -165,14 +164,10 @@ func (h *ShareHandler) CreateShare(w http.ResponseWriter, r *http.Request) {
 
 	expiresAt := parseExpiresIn(expiresIn)
 
-	var passwordHash string
-	if password != "" {
-		hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
-		if err != nil {
-			http.Error(w, "failed to hash password", http.StatusInternalServerError)
-			return
-		}
-		passwordHash = string(hash)
+	params := service.CreateParams{
+		Password:     password,
+		ExpiresAt:    expiresAt,
+		MaxDownloads: maxDownloads,
 	}
 
 	switch contentType {
@@ -182,24 +177,21 @@ func (h *ShareHandler) CreateShare(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "file_id is required for file share", http.StatusBadRequest)
 			return
 		}
-		_, err := h.shareSvc.CreateFileShare(fileID, passwordHash, expiresAt, maxDownloads)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
+		params.FileID = fileID
 	case "text":
 		textContent := r.FormValue("text_content")
 		if strings.TrimSpace(textContent) == "" {
 			http.Error(w, "text_content is required for text share", http.StatusBadRequest)
 			return
 		}
-		_, err := h.shareSvc.CreateTextShare(textContent, passwordHash, expiresAt, maxDownloads)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
+		params.TextContent = textContent
 	default:
 		http.Error(w, "invalid content_type", http.StatusBadRequest)
+		return
+	}
+
+	if _, err := h.shareSvc.Create(params); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 

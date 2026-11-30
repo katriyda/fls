@@ -26,6 +26,7 @@
 | `/logout` | No | No | No |
 | `/admin/*`, `/admin/api/stats` | API | Yes | Yes |
 | `/api/upload/*` | API | No | Yes |
+| `/mcp` | API | No | Bearer token (`FLS_AGENT_TOKEN`) |
 
 **Upload handlers** live in `internal/tus/` (not `internal/handler/`), mounted via `tusHandler.Mount()`.
 

@@ -3,6 +3,7 @@ package tus
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 
 	"fls/internal/config"
 	"fls/internal/middleware"
+	"fls/internal/model"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -73,37 +75,53 @@ func (h *Handler) SimpleUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	defer file.Close()
 
-	id := uuid.New().String()
-	now := time.Now()
-	dateDir := now.Format("2006-01")
-	storageDir := filepath.Join(h.dataDir, "uploads", dateDir, id)
-	if err := os.MkdirAll(storageDir, 0755); err != nil {
-		http.Error(w, "failed to create storage: "+err.Error(), http.StatusInternalServerError)
+	f, err := h.StoreUpload(header.Filename, file)
+	if err != nil {
+		http.Error(w, "failed to store upload: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
 
-	cleanFilename := filepath.Base(header.Filename)
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"id":            f.ID,
+		"filename":      f.Filename,
+		"original_name": f.OriginalName,
+		"size":          f.Size,
+		"mime_type":     f.MimeType,
+	})
+}
+
+// StoreUpload persists the uploaded content under data-dir/uploads and records it in the files table.
+func (h *Handler) StoreUpload(filename string, content io.Reader) (*model.File, error) {
+	id := uuid.New().String()
+	now := time.Now()
+	storageDir := filepath.Join(h.dataDir, "uploads", now.Format("2006-01"), id)
+	if err := os.MkdirAll(storageDir, 0755); err != nil {
+		return nil, fmt.Errorf("create storage: %w", err)
+	}
+
+	cleanFilename := filepath.Base(strings.ReplaceAll(filename, "\\", "/"))
 	cleanFilename = strings.ReplaceAll(cleanFilename, "/", "")
 	cleanFilename = strings.ReplaceAll(cleanFilename, "\\", "")
+	if cleanFilename == "" || cleanFilename == "." {
+		cleanFilename = "file"
+	}
 	storedName := id + "_" + cleanFilename
 	storagePath := filepath.Join(storageDir, storedName)
 	if err := middleware.ValidatePath(storageDir, storagePath); err != nil {
-		http.Error(w, "invalid filename", http.StatusBadRequest)
-		return
+		return nil, fmt.Errorf("invalid filename: %w", err)
 	}
 
 	dst, err := os.Create(storagePath)
 	if err != nil {
-		http.Error(w, "failed to create file: "+err.Error(), http.StatusInternalServerError)
-		return
+		return nil, fmt.Errorf("create file: %w", err)
 	}
 	defer dst.Close()
 
-	written, err := io.Copy(dst, file)
+	written, err := io.Copy(dst, content)
 	if err != nil {
 		os.Remove(storagePath)
-		http.Error(w, "failed to save file: "+err.Error(), http.StatusInternalServerError)
-		return
+		return nil, fmt.Errorf("save file: %w", err)
 	}
 
 	buf := make([]byte, 512)
@@ -114,22 +132,23 @@ func (h *Handler) SimpleUpload(w http.ResponseWriter, r *http.Request) {
 	_, err = h.db.Exec(
 		`INSERT INTO files (id, filename, original_name, size, mime_type, storage_path, created_at, updated_at)
 		 VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
-		id, storedName, header.Filename, written, mimeType, storagePath,
+		id, storedName, cleanFilename, written, mimeType, storagePath,
 	)
 	if err != nil {
 		os.Remove(storagePath)
-		http.Error(w, "failed to save record: "+err.Error(), http.StatusInternalServerError)
-		return
+		return nil, fmt.Errorf("save record: %w", err)
 	}
 
-	slog.Info("file uploaded", "id", id, "name", header.Filename, "size", written)
+	slog.Info("file uploaded", "id", id, "name", cleanFilename, "size", written)
 
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"id":            id,
-		"filename":      storedName,
-		"original_name": header.Filename,
-		"size":          written,
-		"mime_type":     mimeType,
-	})
+	return &model.File{
+		ID:           id,
+		Filename:     storedName,
+		OriginalName: cleanFilename,
+		Size:         written,
+		MimeType:     mimeType,
+		StoragePath:  storagePath,
+		CreatedAt:    now,
+		UpdatedAt:    now,
+	}, nil
 }

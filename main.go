@@ -13,6 +13,7 @@ import (
 	"fls/internal/config"
 	"fls/internal/database"
 	"fls/internal/handler"
+	"fls/internal/mcp"
 	"fls/internal/middleware"
 	"fls/internal/service"
 	"fls/internal/tus"
@@ -66,6 +67,7 @@ func main() {
 	authService := service.NewAuth(db.DB)
 	shareService := service.NewShareService(db.DB, cfg)
 	statsService := service.NewStatsService(db.DB)
+	fileService := service.NewFileService(db.DB)
 
 	// First-run password setup wizard
 	passwordSet, err := authService.IsPasswordSet()
@@ -191,6 +193,23 @@ func main() {
 
 		r.Mount("/api/upload", tusHandler.Mount())
 	})
+
+	// Agent endpoint - bearer token (FLS_AGENT_TOKEN), no session, no CSRF
+	if agentToken := os.Getenv("FLS_AGENT_TOKEN"); agentToken != "" {
+		r.Group(func(r chi.Router) {
+			r.Use(middleware.DynamicRateLimitMiddleware(cfg, false))
+			r.Mount("/mcp", mcp.Handler(mcp.Deps{
+				AgentToken: agentToken,
+				Files:      fileService,
+				Shares:     shareService,
+				Uploads:    tusHandler,
+				Cfg:        cfg,
+			}))
+		})
+		slog.Info("mcp endpoint enabled", "path", "/mcp")
+	} else {
+		slog.Info("mcp endpoint disabled", "hint", "set FLS_AGENT_TOKEN to enable")
+	}
 
 	r.NotFound(handler.NewNotFoundHandler(sessionManager))
 	r.MethodNotAllowed(handler.NewMethodNotAllowedHandler(sessionManager))
